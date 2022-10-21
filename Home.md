@@ -35,6 +35,7 @@ Lets use the below parameters to build the above iso message with our own string
 ```
 
 ### message packing
+
 Things to note before we proceed. The bitmap field has not been defined as it can be interpreted from the available fields
 The bitmap field is of length 128 in binary and 16 in hex . Each bit in a bitmap denoted the fields available in an iso Message.
 The initial bit indicates whether there is a seconday bitmap field if it's set to 1. 
