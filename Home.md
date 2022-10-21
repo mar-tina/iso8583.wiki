@@ -71,75 +71,83 @@ type NetMgmtREQ struct {
 	NetMgmntInfoCode     string `field:"70" len:"10" json:"70"`
 }
 ```
-
 ```go
-fields := reflect.GetMeTheFields(mystructdefinition{})
+func Register(definitons ...interface{}) error {
+	for i := 0; i < len(definitons); i++ {
+		fields := reflect.TypeOf(definitons[i])
 
-//holds the bitmap signature
-stringsignature := ""
-//holds all primary bitmap fields [allfields <= 68]
-pbitmap := [int]
-//holds all secondary bitmap field
-sbitmap := [int]
+		secondaryBitmapFields := []int{} //holds all secondary bitmap field 
+		primaryBitmapFields := []int{} //holds all primary bitmap fields [allfields <= 68]
+		specstr := "" //holds the bitmap signature
 
+                //STEP 1: loop through all struct fields
+                //STEP 2: get all necessary tags [len, field]
+                //STEP 3: append fieldNum to relevant arrays i.e sbitmap / pbitmap for later use
+                //STEP 4: build signature ie field:len 0:4
+		for i := 0; i < fields.NumField(); i++ {
+			fieldNum, fieldInfo, err := getFieldInfoFromTag(fields.Field(i))
+			if err != nil {
+				return err
+			}
+			if fieldNum > 68 {
+				secondaryBitmapFields = append(secondaryBitmapFields, fieldNum)
+			} else {
+				primaryBitmapFields = append(primaryBitmapFields, fieldNum)
+			}
 
-STEP 1: loop through all struct fields
-STEP 2: get all necessary tags [len, field]
-STEP 3: append to relevant arrays i.e sbitmap / pbitmap for later use
-STEP 4: build signature ie field:len 0:4
+			log.Printf("fi: %s", fieldInfo)
+			specstr += " " + fieldInfo
+		}
 
-1: foreach x..fields {
-   2:ln, field := get("len", "field")
-     if field > 68 {
-       3: sbitmap.append(field)
-     } else {
-       3: pbitmap.append(field)
-     }
+		buildMap := ""
+		// build primary bitmap
+		if len(secondaryBitmapFields) > 0 {
+			p := buildBitMap(primaryBitmapFields, true, true)
+			buildMap += p
+			s := buildBitMap(secondaryBitmapFields, false, false)
+			buildMap += s
+		} else {
+			p := buildBitMap(primaryBitmapFields, false, true)
+			buildMap += p
+		}
+		store.Put(fields.Name(), specstr, buildMap)
+	}
 
-   4: stringsignature = stringsignature + "[field:ln]" 
+	return nil
 }
 
-// 0:4 7:10 11:19 12:6 13:6 15:4 70:10
+func buildBitMap(fields []int, isPrimary, initialSetToOne bool) string {
+	var bitmap = ""
+	sort.Ints(fields)
+	zeroed := []byte{'0'}
 
-// if sbitmap exists build bitmap for both sbitmap/pbitmap
-if len(sbitmap) > 0 {
-  //we have a secondary bitmap
-  buildBitmap(sbitmap, ...)
-  buildBitmap(pbitmap, ...)
-} else {
-  buildBitmap(pbitmap, ...)
-}
+	if initialSetToOne {
+		bitmap += "1"
+	}
 
-func buildBitmap(bitmapFields [int], hasSecondaryBitmap bool, isPrimary) {
-  var bitmap = ""
-  if hasSecondaryBitmap {
-    bitmap = bitmap + "1"
-  }
+	for _, field := range fields {
+		if !isPrimary {
+			field -= 68
+		}
 
-  foreach field..bitmapFields {
-    if !isPrimary {
-      startCountFrom68 := x-68
-      x = startCountFrom68 
-    }
-    
-    if field > 0 {
-      STEP 1: getCurrentLength of bitmap
-      STEP 2: strings.Repeat("0", field) // generate zeroes length of the current field in loop 
-      STEP 3: append zeroes to current bitmap but skip the len of bitmap + 1 
-      STEP 4: append "1" to bitmap for the current field
+		if field > 0 {
+                        //STEP 1: getCurrentLength of bitmap
+                        //STEP 2: strings.Repeat("0", field) // generate zeroes length of the current field in loop 
+                        //STEP 3: append zeroes to current bitmap but skip the len of bitmap + 1 
+                        //STEP 4: append "1" to bitmap for the current field
       
-      currentBitmap = "1"
-      currentBitmapLength = 1
-      currentBitmapLengthPlusOne = 2
-      
-      zeroes = "0000000" // current field is assumed to be 7
-      zeroesToAppendToBitmap = "00000" // zeroes[currentBitmapLengthPlusOne:]
-      bitmap += "1"
-    }
+			zeroes := bytes.Repeat(zeroed, field) // if field == 7 '0000000'
+			currenBitmapLength := len(bitmap) + 1 // len = 2
+			bitmap += string(zeroes[currenBitmapLength:]) // ['00[00000]'] reading from index 2 --> taking 5 zeroes
+			bitmap += "1" // set the last bit to 1
+		}
+	}
 
-    return bitmap as hex 
-    }
-  }
+	if len(bitmap) < 64 {
+		zeroes := bytes.Repeat(zeroed, 64)
+		bitmap += string(zeroes[len(bitmap):])
+	}
+
+	return parseBinToHex(bitmap)
 }
-
 ```
